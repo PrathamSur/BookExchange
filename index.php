@@ -3,7 +3,7 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 // Use __DIR__ to make the path more reliable
-require_once __DIR__ . '/src/config/database.php'; 
+require_once __DIR__ . '/src/config/database.php';
 
 // Check if user is logged in
 $isLoggedIn = isset($_SESSION['user_id']);
@@ -12,7 +12,7 @@ $unread_count = 0; // Default to 0 for guests
 // Check for unread notifications ONLY if logged in
 if ($isLoggedIn) {
     // Make sure the $pdo variable exists from your database.php
-    if (isset($pdo)) { 
+    if (isset($pdo)) {
         $stmt_count = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = FALSE");
         $stmt_count->execute([$_SESSION['user_id']]);
         $unread_count = $stmt_count->fetchColumn();
@@ -98,8 +98,13 @@ if ($isLoggedIn) {
                     </div>
                 </div>
 
-                <div class="hidden md:block">
-                    <img src="https://bullittcounty.librarycalendar.com/sites/default/files/styles/large/public/2023-08/calendar-Book%20Exchange_0.jpg" alt="People exchanging books" class="rounded-lg shadow-2xl" />
+                <div>
+                    <img
+                        src="https://bullittcounty.librarycalendar.com/sites/default/files/styles/large/public/2023-08/calendar-Book%20Exchange_0.jpg"
+                        
+                        sizes="(max-width: 768px) 100vw, 50vw"
+                        alt="ffasfafasfasf"
+                        class="rounded-lg shadow-2xl max-w-full h-auto" />
                 </div>
             </div>
         </section>
@@ -156,7 +161,7 @@ if ($isLoggedIn) {
                 </div>
 
                 <div class="relative max-w-2xl mx-auto">
-                     <div class="absolute left-5 top-5 h-full w-0.5 bg-blue-200" aria-hidden="true"></div>
+                    <div class="absolute left-5 top-5 h-full w-0.5 bg-blue-200" aria-hidden="true"></div>
                     <div class="space-y-12">
                         <div class="relative flex items-start">
                             <div class="flex-shrink-0 z-10">
@@ -169,7 +174,7 @@ if ($isLoggedIn) {
                         </div>
 
                         <div class="relative flex items-start">
-                             <div class="flex-shrink-0 z-10">
+                            <div class="flex-shrink-0 z-10">
                                 <div class="flex items-center justify-center h-10 w-10 rounded-full bg-blue-600 text-white font-bold">2</div>
                             </div>
                             <div class="ml-6">
@@ -179,7 +184,7 @@ if ($isLoggedIn) {
                         </div>
 
                         <div class="relative flex items-start">
-                             <div class="flex-shrink-0 z-10">
+                            <div class="flex-shrink-0 z-10">
                                 <div class="flex items-center justify-center h-10 w-10 rounded-full bg-blue-600 text-white font-bold">3</div>
                             </div>
                             <div class="ml-6">
@@ -194,8 +199,8 @@ if ($isLoggedIn) {
 
         <section id="testimonials" class="fade-up py-20 bg-gray-50">
             <div class="container mx-auto px-6">
-                 <h2 class="text-3xl md:text-4xl font-bold text-gray-900 text-center mb-12">Loved by Readers Like You</h2>
-                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                <h2 class="text-3xl md:text-4xl font-bold text-gray-900 text-center mb-12">Loved by Readers Like You</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                     <div class="bg-white p-6 rounded-lg shadow-md">
                         <p class="text-gray-600 mb-4">"I've saved so much money and discovered amazing authors I never would have tried otherwise. This platform is a game-changer for book lovers!"</p>
                         <div class="font-semibold text-gray-800">- Sarah J.</div>
@@ -208,7 +213,7 @@ if ($isLoggedIn) {
                         <p class="text-gray-600 mb-4">"A fantastic way to declutter my shelves and refresh my reading list without spending a dime. The community is friendly and responsive."</p>
                         <div class="font-semibold text-gray-800">- Emily R.</div>
                     </div>
-                 </div>
+                </div>
             </div>
         </section>
 

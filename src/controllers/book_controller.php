@@ -19,7 +19,7 @@ if ($action == 'add' && $_SERVER['REQUEST_METHOD'] == 'POST') {
     $owner_id = $_SESSION['user_id'];
     $title = $_POST['title'];
     $author = $_POST['author'];
-    
+
     // Use ternary operator for optional fields
     $description = !empty($_POST['description']) ? $_POST['description'] : null;
     $image_url = !empty($_POST['image_url']) ? $_POST['image_url'] : null;
@@ -34,14 +34,13 @@ if ($action == 'add' && $_SERVER['REQUEST_METHOD'] == 'POST') {
     try {
         $sql = "INSERT INTO books (owner_id, title, author, description, image_url) 
                 VALUES (?, ?, ?, ?, ?)";
-        
+
         $stmt = $pdo->prepare($sql);
         $stmt->execute([$owner_id, $title, $author, $description, $image_url]);
 
         // Success! Redirect them to the 'My Books' page (which we'll build next)
         header("Location: ../views/my_books.php?success=book_added");
         exit;
-
     } catch (PDOException $e) {
         // Handle database errors
         header("Location: ../views/add_book.php?error=database_error");
@@ -51,7 +50,7 @@ if ($action == 'add' && $_SERVER['REQUEST_METHOD'] == 'POST') {
 
 // --- HANDLE DELETING A BOOK ---
 elseif ($action == 'delete' && $_SERVER['REQUEST_METHOD'] == 'POST') {
-    
+
     // Check if user is logged in
     if (!isset($_SESSION['user_id'])) {
         header("Location: ../views/login.php");
@@ -72,7 +71,7 @@ elseif ($action == 'delete' && $_SERVER['REQUEST_METHOD'] == 'POST') {
             // Ownership confirmed. Proceed with deletion.
             $delete_stmt = $pdo->prepare("DELETE FROM books WHERE id = ?");
             $delete_stmt->execute([$book_id]);
-            
+
             // Redirect back with a success message
             header("Location: ../views/my_books.php?success=book_deleted");
             exit;
@@ -81,7 +80,6 @@ elseif ($action == 'delete' && $_SERVER['REQUEST_METHOD'] == 'POST') {
             header("Location: ../views/my_books.php?error=unauthorized");
             exit;
         }
-
     } catch (PDOException $e) {
         // Handle database errors
         header("Location: ../views/my_books.php?error=database_error");
@@ -91,7 +89,7 @@ elseif ($action == 'delete' && $_SERVER['REQUEST_METHOD'] == 'POST') {
 
 // --- HANDLE EDITING/UPDATING A BOOK ---
 elseif ($action == 'edit' && $_SERVER['REQUEST_METHOD'] == 'POST') {
-    
+
     // Check if user is logged in
     if (!isset($_SESSION['user_id'])) {
         header("Location: ../views/login.php");
@@ -119,7 +117,7 @@ elseif ($action == 'edit' && $_SERVER['REQUEST_METHOD'] == 'POST') {
         $sql = "UPDATE books 
                 SET title = ?, author = ?, description = ?, image_url = ? 
                 WHERE id = ? AND owner_id = ?";
-        
+
         $stmt = $pdo->prepare($sql);
         $stmt->execute([$title, $author, $description, $image_url, $book_id, $user_id]);
 
@@ -134,7 +132,6 @@ elseif ($action == 'edit' && $_SERVER['REQUEST_METHOD'] == 'POST') {
             header("Location: ../views/my_books.php?error=unauthorized_or_no_change");
             exit;
         }
-
     } catch (PDOException $e) {
         // Handle database errors
         header("Location: ../views/edit_book.php?id=$book_id&error=database_error");
@@ -161,7 +158,7 @@ elseif ($action == 'request' && $_SERVER['REQUEST_METHOD'] == 'POST') {
         header("Location: ../views/browse_books.php?error=missing_data");
         exit;
     }
-    
+
     // --- Security Checks ---
     try {
         // 1. Check that the offered book actually belongs to the user
@@ -181,23 +178,21 @@ elseif ($action == 'request' && $_SERVER['REQUEST_METHOD'] == 'POST') {
             header("Location: ../views/browse_books.php?error=cannot_request_own_book");
             exit;
         }
-        
-        // 3. Check if a request for this already exists
-        $stmt_check_duplicate = $pdo->prepare("SELECT id FROM requests WHERE requested_book_id = ? AND offered_book_id = ? AND status = 'pending'");
-        $stmt_check_duplicate->execute([$requested_book_id, $offered_book_id]);
-        if ($stmt_check_duplicate->rowCount() > 0) {
-            // This exact request is already pending
-            header("Location: ../views/dashboard.php?error=request_already_pending");
-            exit;
-        }
 
-       // --- All checks passed! Insert the request ---NOTIFICATION CODE ADDED BELOW---
+        // 3. Check if this user already has a pending request for this book
+        $stmt_check_duplicate = $pdo->prepare("
+    SELECT id FROM requests 
+    WHERE requested_book_id = ? AND requesting_user_id = ? AND status = 'pending'
+");
+        $stmt_check_duplicate->execute([$requested_book_id, $requesting_user_id]);
+
+        // --- All checks passed! Insert the request ---NOTIFICATION CODE ADDED BELOW---
         $sql = "INSERT INTO requests (requesting_user_id, requested_book_id, offered_book_id) 
                 VALUES (?, ?, ?)";
-        
+
         $stmt = $pdo->prepare($sql);
         $stmt->execute([$requesting_user_id, $requested_book_id, $offered_book_id]);
-        
+
         // Get the ID of the request we just inserted
         $new_request_id = $pdo->lastInsertId();
 
@@ -215,7 +210,7 @@ elseif ($action == 'request' && $_SERVER['REQUEST_METHOD'] == 'POST') {
 
         // 3. Create the notification message
         $message = htmlspecialchars($requester_name) . " has requested your book: " . htmlspecialchars($book_title);
-        
+
         // 4. Insert the notification into the database
         $stmt_notify = $pdo->prepare("
             INSERT INTO notifications (user_id, request_id, message) 
@@ -263,7 +258,7 @@ elseif ($action == 'reject_request' && $_SERVER['REQUEST_METHOD'] == 'POST') {
             // User confirmed as owner. Proceed with rejection.
             $update_stmt = $pdo->prepare("UPDATE requests SET status = 'rejected' WHERE id = ?");
             $update_stmt->execute([$request_id]);
-            
+
             header("Location: ../views/browse_requests.php?success=request_rejected");
             exit;
         } else {
@@ -271,7 +266,6 @@ elseif ($action == 'reject_request' && $_SERVER['REQUEST_METHOD'] == 'POST') {
             header("Location: ../views/browse_requests.php?error=unauthorized");
             exit;
         }
-
     } catch (PDOException $e) {
         header("Location: ../views/browse_requests.php?error=database_error");
         exit;
@@ -303,7 +297,7 @@ elseif ($action == 'accept_request' && $_SERVER['REQUEST_METHOD'] == 'POST') {
 
         if ($request && $request['owner_id'] == $user_id) {
             // User confirmed as owner. Proceed with acceptance in a TRANSACTION.
-            
+
             $pdo->beginTransaction(); // Start transaction
 
             // 1. Update the request status to 'accepted'
@@ -317,7 +311,7 @@ elseif ($action == 'accept_request' && $_SERVER['REQUEST_METHOD'] == 'POST') {
             // 3. Update the OFFERED book to 'swapped'
             $stmt_update_offered = $pdo->prepare("UPDATE books SET status = 'swapped' WHERE id = ?");
             $stmt_update_offered->execute([$request['offered_book_id']]);
-            
+
             // 4. (Optional but recommended) Reject all other pending requests for BOTH books
             $stmt_reject_other_req = $pdo->prepare("
                 UPDATE requests SET status = 'rejected' 
@@ -338,13 +332,11 @@ elseif ($action == 'accept_request' && $_SERVER['REQUEST_METHOD'] == 'POST') {
 
             header("Location: ../views/browse_requests.php?success=request_accepted");
             exit;
-            
         } else {
             // Not the owner or request not pending
             header("Location: ../views/browse_requests.php?error=unauthorized_or_request_not_found");
             exit;
         }
-
     } catch (PDOException $e) {
         $pdo->rollBack(); // Roll back changes on error
         header("Location: ../views/browse_requests.php?error=database_error");
@@ -362,4 +354,3 @@ else {
     header("Location: ../views/dashboard.php");
     exit;
 }
-?>

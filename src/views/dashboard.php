@@ -1,30 +1,76 @@
 <?php
-session_start();
+// --- 1. PHP setup & Data Fetching ---
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/../config/database.php';
 
-// Security check
-if (!isset($_SESSION['user_id'])) {
+// Check for unread notifications (for the header)
+if (isset($_SESSION['user_id'])) {
+    $stmt_count = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = FALSE");
+    $stmt_count->execute([$_SESSION['user_id']]);
+    $unread_count = $stmt_count->fetchColumn();
+} else {
+    // Not logged in, redirect
     header("Location: login.php");
     exit;
 }
-$userId = $_SESSION['user_id'];
+
+// Security check
+$user_id = $_SESSION['user_id'];
 $userName = htmlspecialchars($_SESSION['user_name'] ?? 'Reader');
 
-// Example: Database queries (replace with actual queries)
-$booksCount = 8;            // Fetch count of books listed by user
-$swapsCompleted = 3;        // Fetch count of completed swaps
-$newSwapRequests = 2;       // Fetch count of incoming swap requests
-$swapRequestsList = [       // Fetch incoming swap request list (book/user)
-    ['book' => 'Atomic Habits', 'from' => 'alice'],
-    ['book' => 'Sapiens', 'from' => 'bob']
-];
-$recentBooks = [            // Fetch recent books for discovery (show covers, etc.)
-    ['title' => 'Ego is the Enemy', 'cover' => 'cover1.jpg'],
-    ['title' => '1984', 'cover' => 'cover2.jpg'],
-    ['title' => 'The Alchemist', 'cover' => 'cover3.jpg']
-];
+// --- Dashboard Data Fetching ---
+try {
+    // 1. Fetch Stats: Available books count
+    $stmt_stats = $pdo->prepare("SELECT COUNT(*) FROM books WHERE owner_id = ? AND status = 'available'");
+    $stmt_stats->execute([$user_id]);
+    $available_books_count = $stmt_stats->fetchColumn();
+
+    // 2. Fetch recent UNREAD notifications (limit 3)
+    $stmt_notifs = $pdo->prepare("
+        SELECT * FROM notifications 
+        WHERE user_id = ? AND is_read = FALSE 
+        ORDER BY created_at DESC 
+        LIMIT 3
+    ");
+    $stmt_notifs->execute([$user_id]);
+    $notifications = $stmt_notifs->fetchAll();
+
+    // 3. Fetch recent PENDING INCOMING requests (limit 3)
+    $stmt_incoming = $pdo->prepare("
+        SELECT r.id, u.name AS requester_name, b_off.title AS offered_title
+        FROM requests r
+        JOIN users u ON r.requesting_user_id = u.id
+        JOIN books b_req ON r.requested_book_id = b_req.id
+        JOIN books b_off ON r.offered_book_id = b_off.id
+        WHERE b_req.owner_id = ? AND r.status = 'pending'
+        ORDER BY r.created_at DESC
+        LIMIT 3
+    ");
+    $stmt_incoming->execute([$user_id]);
+    $incoming_requests = $stmt_incoming->fetchAll();
+
+    // 4. (NEW) Fetch recent PENDING OUTGOING requests (limit 3)
+    $stmt_outgoing = $pdo->prepare("
+        SELECT r.id, r.status, b_req.title AS requested_title, u_own.name AS owner_name
+        FROM requests r
+        JOIN books b_req ON r.requested_book_id = b_req.id
+        JOIN users u_own ON b_req.owner_id = u_own.id
+        WHERE r.requesting_user_id = ? AND r.status = 'pending'
+        ORDER BY r.created_at DESC
+        LIMIT 3
+    ");
+    $stmt_outgoing->execute([$user_id]);
+    $outgoing_requests = $stmt_outgoing->fetchAll();
+} catch (PDOException $e) {
+    $error_message = "Database Error: " . $e->getMessage();
+}
+
 ?>
 <!DOCTYPE html>
 <html lang="en" class="scroll-smooth">
+
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -32,9 +78,11 @@ $recentBooks = [            // Fetch recent books for discovery (show covers, et
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
+
 <body class="bg-gray-50 text-gray-800" style="font-family: 'Inter', sans-serif;">
+
     <div class="min-h-screen flex flex-col">
-        <!-- Header -->
+
         <header class="sticky top-0 z-50 bg-white/90 backdrop-blur-lg border-b border-gray-200">
             <nav class="container mx-auto px-6 py-4 flex justify-between items-center">
                 <a href="../../index.php" class="flex items-center gap-2 text-xl font-bold text-gray-900">
@@ -47,93 +95,130 @@ $recentBooks = [            // Fetch recent books for discovery (show covers, et
                     <a href="browse_requests.php" class="text-sm font-semibold text-gray-600 hover:text-blue-600 transition">Requests</a>
                     <a href="make_exchange.php" class="text-sm font-semibold text-gray-600 hover:text-blue-600 transition">Make Exchange</a>
                     <a href="my_books.php" class="text-sm font-semibold text-gray-600 hover:text-blue-600 transition">My Books</a>
+                    <a href="notifications.php" class="relative text-sm font-semibold text-gray-600 hover:text-blue-600 transition">
+                        Notifications
+                        <?php if ($unread_count > 0): ?>
+                            <span class="absolute -top-2 -right-3 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs text-white"><?php echo $unread_count; ?></span>
+                        <?php endif; ?>
+                    </a>
                     <a href="../controllers/auth_controller.php?action=logout" class="px-5 py-2 text-sm bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition">Logout</a>
                 </div>
             </nav>
         </header>
 
-        <!-- Main Content -->
         <main class="flex-grow">
             <div class="container mx-auto px-6 py-12">
 
-                <!-- Welcome -->
-                <div class="mb-10">
-                    <h1 class="text-4xl font-bold text-gray-900">Welcome <?php echo $userName; ?>!</h1>
-                    <p class="mt-2 text-lg text-gray-600">Here's your book swap hub at a glance.</p>
+                <div class="mb-12">
+                    <h1 class="text-4xl font-bold text-gray-900">Welcome back, <?php echo $userName; ?>!</h1>
+                    <p class="mt-2 text-lg text-gray-600">Here's a summary of your activity.</p>
                 </div>
 
-                <!-- Top Row: Requests & Stats -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-
-                    <!-- Active Swap Requests Card -->
-                    <div class="bg-white p-6 rounded-lg shadow-lg flex flex-col justify-between">
-                        <?php if ($newSwapRequests > 0): ?>
-                            <h2 class="text-2xl font-bold text-gray-800 mb-2">You have <?php echo $newSwapRequests; ?> new swap requests!</h2>
-                            <ul class="mb-4">
-                            <?php foreach ($swapRequestsList as $req): ?>
-                                <li class="text-gray-700 text-base mb-1">
-                                    <span class="font-medium"><?php echo htmlspecialchars($req['from']); ?></span> requests <span class="italic"><?php echo htmlspecialchars($req['book']); ?></span>
-                                </li>
-                            <?php endforeach; ?>
-                            </ul>
-                            <a href="browse_requests.php" class="inline-block mt-auto px-4 py-2 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700 transition">View All</a>
-                        <?php else: ?>
-                            <h2 class="text-2xl font-bold text-gray-800 mb-2">No new swap requests 📭</h2>
-                            <p class="text-gray-500">You'll see new requests here as soon as someone wants to exchange books with you!</p>
-                        <?php endif; ?>
-                    </div>
-
-                    <!-- Quick Stats Card -->
-                    <div class="bg-white p-6 rounded-lg shadow-lg flex flex-col justify-center items-start">
-                        <div class="text-gray-800 text-xl mb-2 font-bold">Quick Stats</div>
-                        <p class="text-gray-700 mb-2">You have <span class="font-semibold"><?php echo $booksCount; ?></span> books listed for swap.</p>
-                        <p class="text-gray-700">You've completed <span class="font-semibold"><?php echo $swapsCompleted; ?></span> swaps so far.</p>
-                    </div>
-
-                    <!-- Discover Books Card -->
-                    <div class="bg-white p-6 rounded-lg shadow-lg flex flex-col">
-                        <div class="text-xl text-gray-800 font-bold mb-2">Recently Added Books</div>
-                        <div class="flex gap-2 mb-3 overflow-auto">
-                            <?php foreach ($recentBooks as $book): ?>
-                                <div class="w-16 h-24 bg-gray-200 rounded overflow-hidden flex-shrink-0 flex items-center justify-center">
-                                   <span class="text-xs text-gray-700"><?php echo htmlspecialchars($book['title']); ?></span>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
-                        <a href="make_exchange.php" class="inline-block px-4 py-2 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700 transition self-start">Discover More</a>
-                    </div>
-                </div>
-
-                <!-- Actions -->
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
-                    <a href="add_book.php" class="bg-blue-50 border border-blue-200 p-8 rounded-lg shadow hover:shadow-lg transition-shadow text-center">
-                        <h2 class="text-2xl font-bold text-blue-700 mb-1">Add a New Book</h2>
-                        <p class="text-gray-600">Grow your library by adding a book you're willing to swap.</p>
-                    </a>
-                    <a href="make_exchange.php" class="bg-gray-50 border border-gray-200 p-8 rounded-lg shadow hover:shadow-lg transition-shadow text-center">
-                        <h2 class="text-2xl font-bold text-gray-800 mb-1">Make an Exchange</h2>
-                        <p class="text-gray-600">Find books to swap and start a new exchange.</p>
-                    </a>
-                </div>
-
-                <!-- Unified Empty State (if needed) -->
-                <?php if ($booksCount == 0 && $newSwapRequests == 0 && $swapsCompleted == 0): ?>
-                    <div class="bg-white p-8 rounded-lg shadow flex flex-col items-center text-center max-w-xl mx-auto">
-                        <h3 class="text-2xl font-bold text-gray-800 mb-2">Your dashboard is empty</h3>
-                        <p class="mb-4 text-gray-600">Start by adding a book to share, discover new reads, or wait for swap requests to appear here as you interact with the community.</p>
-                        <a href="add_book.php" class="inline-block px-5 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition mt-2">Add Your First Book</a>
+                <?php if (isset($error_message)): ?>
+                    <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6" role="alert">
+                        <strong>Error:</strong> <?php echo htmlspecialchars($error_message); ?>
                     </div>
                 <?php endif; ?>
 
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+                    <div class="space-y-8">
+
+                        <div class="bg-white p-6 rounded-lg shadow-lg">
+                            <h2 class="text-xl font-bold text-gray-800 mb-4">Your Library</h2>
+                            <div class="text-5xl font-extrabold text-blue-600 mb-2">
+                                <?php echo $available_books_count; ?>
+                            </div>
+                            <p class="text-gray-600 mb-4">books available for swapping.</p>
+                            <a href="add_book.php" class="inline-block w-full text-center px-4 py-2 bg-green-500 text-white text-sm font-semibold rounded-lg hover:bg-green-600 transition">
+                                + Add a New Book
+                            </a>
+                        </div>
+
+                        <div class="bg-white p-6 rounded-lg shadow-lg">
+                            <h2 class="text-xl font-bold text-gray-800 mb-4">Recent Notifications</h2>
+                            <div class="space-y-4">
+                                <?php if (empty($notifications)): ?>
+                                    <p class="text-gray-500">You have no unread notifications.</p>
+                                <?php else: ?>
+                                    <?php foreach ($notifications as $notif): ?>
+                                        <a href="notifications.php?read_id=<?php echo $notif['id']; ?>" class="block p-3 rounded-lg hover:bg-gray-100 border border-gray-200">
+                                            <p class="font-semibold text-gray-700"><?php echo htmlspecialchars($notif['message']); ?></p>
+                                            <p class="text-sm text-gray-400 mt-1"><?php echo date('F j, Y, g:i a', strtotime($notif['created_at'])); ?></p>
+                                        </a>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                                <a href="notifications.php" class="inline-block text-sm text-blue-600 hover:underline mt-4">View all notifications &rarr;</a>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <div class="space-y-8">
+
+                        <div class="bg-white p-6 rounded-lg shadow-lg">
+                            <h2 class="text-xl font-bold text-gray-800 mb-4">Pending Incoming Requests</h2>
+                            <div class="space-y-4">
+                                <?php if (empty($incoming_requests)): ?>
+                                    <p class="text-gray-500">You have no pending requests for your books.</p>
+                                <?php else: ?>
+                                    <?php foreach ($incoming_requests as $req): ?>
+                                        <div class="p-3 rounded-lg border border-gray-200 flex justify-between items-center">
+                                            <div>
+                                                <p class="text-gray-700">
+                                                    <strong class="text-blue-600"><?php echo htmlspecialchars($req['requester_name']); ?></strong>
+                                                    is offering "<?php echo htmlspecialchars($req['offered_title']); ?>"
+                                                </p>
+                                            </div>
+                                            <a href="my_requests.php" class="px-4 py-2 text-sm bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition flex-shrink-0">
+                                                View
+                                            </a>
+                                        </div>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                                <a href="my_requests.php" class="inline-block text-sm text-blue-600 hover:underline mt-4">Manage all incoming requests &rarr;</a>
+                            </div>
+                        </div>
+
+                        <div class="bg-white p-6 rounded-lg shadow-lg">
+                            <h2 class="text-xl font-bold text-gray-800 mb-4">Your Pending Outgoing Requests</h2>
+                            <div class="space-y-4">
+                                <?php if (empty($outgoing_requests)): ?>
+                                    <p class="text-gray-500">You have no pending outgoing requests.</p>
+                                <?php else: ?>
+                                    <?php foreach ($outgoing_requests as $req): ?>
+                                        <div class="p-3 rounded-lg border border-gray-200">
+                                            <div>
+                                                <p class="text-gray-700">
+                                                    You requested "<?php echo htmlspecialchars($req['requested_title']); ?>"
+                                                </p>
+                                                <p class="text-sm text-gray-500">
+                                                    from <strong class="text-gray-600"><?php echo htmlspecialchars($req['owner_name']); ?></strong>
+                                                </p>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                                <a href="my_requests.php?tab=outgoing" class="inline-block text-sm text-blue-600 hover:underline mt-4">
+                                    View all outgoing requests →
+                                </a>
+
+                            </div>
+                        </div>
+
+                    </div>
+
+                </div>
             </div>
         </main>
 
-        <!-- Footer -->
         <footer class="bg-gray-800 text-white mt-auto">
             <div class="container mx-auto px-6 py-8 text-center text-sm">
                 <p class="text-gray-400">&copy; <?php echo date("Y"); ?> Book Exchange. All Rights Reserved.</p>
             </div>
         </footer>
+
     </div>
 </body>
+
 </html>
